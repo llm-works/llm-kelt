@@ -11,7 +11,7 @@ training option can exclude the prompt tokens from the loss. A row's
 
 import os
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from itertools import islice
 from pathlib import Path
 from typing import Any
@@ -32,7 +32,7 @@ def _require_mapping(value: Any) -> Mapping[str, Any]:
     return value
 
 
-def with_template_kwargs(
+def _with_template_kwargs(
     row: dict[str, Any], record: Mapping[str, Any], defaults: Mapping[str, Any]
 ) -> dict[str, Any]:
     """Add to row the defaults updated by the record's own ``chat_template_kwargs``, if any."""
@@ -44,21 +44,29 @@ def with_template_kwargs(
     return row
 
 
-def require_uniform_template_kwargs(rows: list[dict[str, Any]]) -> None:
-    """Raise unless every row's ``chat_template_kwargs`` sets the same keys.
+def _shape(kwargs: Mapping[str, Any]) -> dict[str, Any]:
+    """Return each key's value type name, or for a mapping value its own shape."""
+    return {
+        k: _shape(v) if isinstance(v, Mapping) else type(v).__name__
+        for k, v in sorted(kwargs.items())
+    }
+
+
+def _require_uniform_template_kwargs(rows: list[dict[str, Any]]) -> None:
+    """Raise unless every row's ``chat_template_kwargs`` sets the same keys and value types.
 
     A dataset stores each column with one type, so a key missing from some rows would
-    reach the chat template as None.
+    reach the chat template as None, and mixed value types fail to load.
     """
     if not rows:
         return
-    first = set(rows[0].get("chat_template_kwargs", {}))
+    first = _shape(rows[0].get("chat_template_kwargs", {}))
     for i, row in enumerate(rows[1:], start=1):
-        keys = set(row.get("chat_template_kwargs", {}))
-        if keys != first:
+        shape = _shape(row.get("chat_template_kwargs", {}))
+        if shape != first:
             raise ValueError(
-                "chat_template_kwargs must set the same keys in every record: record 0 sets "
-                f"{sorted(first)}, record {i} sets {sorted(keys)}"
+                "chat_template_kwargs must set the same keys and value types in every record: "
+                f"record 0 sets {first}, record {i} sets {shape}"
             )
 
 
@@ -93,7 +101,47 @@ def to_prompt_completion(
     if record.get("reasoning"):
         reply["reasoning_content"] = record["reasoning"]
     row = {"prompt": [{"role": "user", "content": user_content}], "completion": [reply]}
-    return with_template_kwargs(row, record, template_kwargs)
+    return _with_template_kwargs(row, record, template_kwargs)
+
+
+def to_preference(record: dict[str, Any], template_kwargs: Mapping[str, Any]) -> dict[str, Any]:
+    """Map a DPO record to TRL's conversational preference format.
+
+    ``prompt`` becomes the user turn, ``chosen`` and ``rejected`` one assistant turn each.
+    ``template_kwargs`` are the defaults the record's own ``chat_template_kwargs`` update.
+    """
+    row = {
+        "prompt": [{"role": "user", "content": record["prompt"]}],
+        "chosen": [{"role": "assistant", "content": record["chosen"]}],
+        "rejected": [{"role": "assistant", "content": record["rejected"]}],
+    }
+    return _with_template_kwargs(row, record, template_kwargs)
+
+
+def _load(
+    data_path: Path,
+    eval_split: float,
+    chat_template_kwargs: Mapping[str, Any],
+    to_row: Callable[[dict[str, Any], Mapping[str, Any]], dict[str, Any]],
+) -> tuple[Any, Any | None]:
+    """Load JSONL records through to_row and optionally split off an eval set."""
+    from datasets import Dataset
+
+    records = load_jsonl(data_path)
+    if not records:
+        raise ValueError(f"No records found in {data_path}")
+
+    rows = [to_row(r, chat_template_kwargs) for r in records]
+    _require_uniform_template_kwargs(rows)
+    dataset = Dataset.from_list(rows)
+
+    if eval_split > 0:
+        if int(len(dataset) * (1 - eval_split)) < 1:
+            return dataset, None
+        split = dataset.train_test_split(test_size=eval_split, seed=42)
+        return split["train"], split["test"]
+
+    return dataset, None
 
 
 def load_sft_dataset(
@@ -105,23 +153,14 @@ def load_sft_dataset(
         (train_dataset, eval_dataset) as ``datasets.Dataset``; eval_dataset is None when
         eval_split is 0 or would leave no training records.
     """
-    from datasets import Dataset
+    return _load(data_path, eval_split, chat_template_kwargs, to_prompt_completion)
 
-    records = load_jsonl(data_path)
-    if not records:
-        raise ValueError(f"No records found in {data_path}")
 
-    rows = [to_prompt_completion(r, chat_template_kwargs) for r in records]
-    require_uniform_template_kwargs(rows)
-    dataset = Dataset.from_list(rows)
-
-    if eval_split > 0:
-        if int(len(dataset) * (1 - eval_split)) < 1:
-            return dataset, None
-        split = dataset.train_test_split(test_size=eval_split, seed=42)
-        return split["train"], split["test"]
-
-    return dataset, None
+def load_dpo_dataset(
+    data_path: Path, eval_split: float, chat_template_kwargs: Mapping[str, Any]
+) -> tuple[Any, Any | None]:
+    """Load DPO preference pairs from a JSONL file, split as ``load_sft_dataset`` does."""
+    return _load(data_path, eval_split, chat_template_kwargs, to_preference)
 
 
 def _render(tokenizer: Any, row: Mapping[str, Any], completion_key: str) -> tuple[str, str]:
@@ -154,9 +193,13 @@ def warn_empty_think(
     tokenizer: Any,
     rows: Iterable[Mapping[str, Any]],
     completion_key: str,
+    remedy: str,
     sample: int = 100,
 ) -> None:
-    """Warn when the first ``sample`` rows train the model to close an empty think block."""
+    """Warn when the first ``sample`` rows train the model to close an empty think block.
+
+    ``remedy`` names the fixes the calling trainer supports, for the warning's extra.
+    """
     if not getattr(tokenizer, "chat_template", None):
         return
     checked = list(islice(rows, sample))
@@ -164,9 +207,8 @@ def warn_empty_think(
     if found:
         lg.warning(
             "completions start with an empty think block: training teaches the model to skip "
-            "thinking; set training.chat_template_kwargs (e.g. enable_thinking: false) or give "
-            "records a reasoning trace",
-            extra={"records": found, "checked": len(checked)},
+            "thinking",
+            extra={"records": found, "checked": len(checked), "remedy": remedy},
         )
 
 

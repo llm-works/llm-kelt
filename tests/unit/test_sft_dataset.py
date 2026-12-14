@@ -11,8 +11,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from llm_kelt.training.runtime.dataset import (
+    _require_uniform_template_kwargs,
     count_empty_think,
-    require_uniform_template_kwargs,
     to_prompt_completion,
     warn_empty_think,
 )
@@ -83,8 +83,8 @@ class TestChatTemplateKwargs:
 
     def test_same_keys_in_every_row_pass(self):
         rows = [{"chat_template_kwargs": {"a": False}}, {"chat_template_kwargs": {"a": True}}]
-        require_uniform_template_kwargs(rows)
-        require_uniform_template_kwargs([{}, {}])
+        _require_uniform_template_kwargs(rows)
+        _require_uniform_template_kwargs([{}, {}])
 
     @pytest.mark.parametrize(
         "second",
@@ -92,8 +92,28 @@ class TestChatTemplateKwargs:
     )
     def test_different_keys_raise(self, second):
         rows = [{"chat_template_kwargs": {"a": False}}, second]
-        with pytest.raises(ValueError, match="same keys in every record.*record 1"):
-            require_uniform_template_kwargs(rows)
+        with pytest.raises(ValueError, match="in every record.*record 1"):
+            _require_uniform_template_kwargs(rows)
+
+    @pytest.mark.parametrize(
+        ("first", "second"),
+        [
+            ({"a": False}, {"a": 0}),
+            ({"a": False}, {"a": None}),
+            ({"a": {"x": 1}}, {"a": {"y": 1}}),
+        ],
+    )
+    def test_different_value_types_raise(self, first, second):
+        rows = [{"chat_template_kwargs": first}, {"chat_template_kwargs": second}]
+        with pytest.raises(ValueError, match="in every record.*record 1"):
+            _require_uniform_template_kwargs(rows)
+
+    def test_same_nested_shape_passes(self):
+        rows = [
+            {"chat_template_kwargs": {"a": {"x": 1}}},
+            {"chat_template_kwargs": {"a": {"x": 2}}},
+        ]
+        _require_uniform_template_kwargs(rows)
 
 
 class TestReasoning:
@@ -156,32 +176,45 @@ class TestCountEmptyThink:
 
 
 class TestWarnEmptyThink:
-    def test_warns_with_count(self):
+    def test_warns_with_count_and_remedy(self):
         lg = MagicMock()
         rows = [_turns("foo", "bar")] * 3
-        warn_empty_think(lg, _ThinkingTemplate(), rows, "completion")
+        warn_empty_think(lg, _ThinkingTemplate(), rows, "completion", remedy="fix it")
         lg.warning.assert_called_once()
-        assert lg.warning.call_args.kwargs["extra"]["records"] == 3
-        assert lg.warning.call_args.kwargs["extra"]["checked"] == 3
+        assert lg.warning.call_args.kwargs["extra"] == {
+            "records": 3,
+            "checked": 3,
+            "remedy": "fix it",
+        }
 
     def test_checks_a_sample(self):
         lg = MagicMock()
         rows = [_turns("foo", "bar")] * 5
-        warn_empty_think(lg, _ThinkingTemplate(), rows, "completion", sample=2)
+        warn_empty_think(lg, _ThinkingTemplate(), rows, "completion", remedy="x", sample=2)
         assert lg.warning.call_args.kwargs["extra"]["checked"] == 2
 
     def test_silent_when_none_found(self):
         lg = MagicMock()
         rows = [{**_turns("foo", "bar"), "chat_template_kwargs": {"enable_thinking": False}}]
-        warn_empty_think(lg, _ThinkingTemplate(), rows, "completion")
+        warn_empty_think(lg, _ThinkingTemplate(), rows, "completion", remedy="x")
         lg.warning.assert_not_called()
 
     def test_silent_without_chat_template(self):
         lg = MagicMock()
         tokenizer = MagicMock(chat_template=None)
-        warn_empty_think(lg, tokenizer, [_turns("foo", "bar")], "completion")
+        warn_empty_think(lg, tokenizer, [_turns("foo", "bar")], "completion", remedy="x")
         lg.warning.assert_not_called()
         tokenizer.apply_chat_template.assert_not_called()
+
+
+def test_empty_think_remedy_offers_reasoning_only_for_sft():
+    from llm_kelt.training.runtime.dpo import Trainer as DPOTrainer
+    from llm_kelt.training.runtime.lora import Trainer as SFTTrainer
+
+    assert "chat_template_kwargs" in DPOTrainer.EMPTY_THINK_REMEDY
+    assert "reasoning" not in DPOTrainer.EMPTY_THINK_REMEDY
+    assert "chat_template_kwargs" in SFTTrainer.EMPTY_THINK_REMEDY
+    assert "reasoning" in SFTTrainer.EMPTY_THINK_REMEDY
 
 
 def test_completion_only_loss_defaults_off():

@@ -217,13 +217,20 @@ Two fixes, depending on what the records contain:
       enable_thinking: false
   ```
 
+  The adapter then learns to answer after a closed think block, so inference must render its
+  prompts with the same `chat_template_kwargs` (e.g. a vLLM chat request's
+  `chat_template_kwargs`). The value is recorded in the run's config, under
+  `output.config.training.chat_template_kwargs` in the completed manifest.
+
 - **Reasoning traces** — give SFT records a `reasoning` field; it becomes the assistant turn's
   `reasoning_content`, which the template renders inside the think block of the completion.
 
 `training.chat_template_kwargs` is passed to the tokenizer's chat template for every SFT and DPO
-record. A record's own `chat_template_kwargs` updates it key by key. After the merge, every
-record must set the same keys: the dataset stores the column with one type, and a key missing
-from some records would reach the template as `None`.
+record. Like every training value, a profile, manifest or override that sets it replaces the
+whole mapping set by an earlier layer. Only a record's own `chat_template_kwargs` updates it key
+by key. After that merge, every record must set the same keys with the same value types: the
+dataset stores the column with one type, and a key missing from some records would reach the
+template as `None`.
 
 ## Manifest workflow
 

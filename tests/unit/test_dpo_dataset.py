@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from llm_kelt.training.runtime.dpo import _to_chat_format
+from llm_kelt.training.runtime.dataset import to_preference
 
 
 def _pair(**extra) -> dict:
@@ -19,10 +19,10 @@ def _pair(**extra) -> dict:
     }
 
 
-class TestToChatFormat:
+class TestToPreference:
     def test_prompt_chosen_rejected(self):
         record = {"prompt": "foo", "chosen": "good", "rejected": "bad", "meta": 1}
-        assert _to_chat_format(record, {}) == _pair()
+        assert to_preference(record, {}) == _pair()
 
     def test_record_kwargs_override_defaults(self):
         record = {
@@ -31,10 +31,10 @@ class TestToChatFormat:
             "rejected": "bad",
             "chat_template_kwargs": {"a": True},
         }
-        row = _to_chat_format(record, {"a": False, "b": 1})
+        row = to_preference(record, {"a": False, "b": 1})
         assert row == _pair(chat_template_kwargs={"a": True, "b": 1})
 
     def test_record_kwargs_not_a_mapping_raises(self):
         record = {"prompt": "foo", "chosen": "good", "rejected": "bad", "chat_template_kwargs": 1}
         with pytest.raises(ValueError, match="chat_template_kwargs must be a mapping"):
-            _to_chat_format(record, {})
+            to_preference(record, {})

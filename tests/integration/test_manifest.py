@@ -366,20 +366,44 @@ class TestManifestClient:
         assert manifest.training.get("num_epochs") == 10
         assert manifest.training.get("batch_size") == 8  # Default preserved
 
-    def test_flat_chat_template_kwargs_reach_training(self, lg, tmp_path: Path):
-        """chat_template_kwargs is a training key, in a profile or the flat config."""
+    @pytest.mark.parametrize("where", ["profile", "flat", "nested"])
+    def test_chat_template_kwargs_reach_training(self, lg, tmp_path: Path, where):
+        """chat_template_kwargs set in a profile, the flat config or its training section."""
         from llm_kelt.training.storage import FileStorage
 
-        default_profiles = {"sft": {"chat_template_kwargs": {"enable_thinking": False}}}
-        client = Client(lg=lg, storage=FileStorage(lg, tmp_path), default_profiles=default_profiles)
+        kwargs = {"enable_thinking": False}
+        profiles = {"sft": {"chat_template_kwargs": kwargs}} if where == "profile" else {}
+        config = {
+            "profile": None,
+            "flat": {"chat_template_kwargs": kwargs},
+            "nested": {"training": {"chat_template_kwargs": kwargs}},
+        }[where]
+        client = Client(lg=lg, storage=FileStorage(lg, tmp_path), default_profiles=profiles)
 
         manifest = client.create(
             adapter="no-thinking",
             method="sft",
             data=[{"prompt": "test", "completion": "response"}],
+            config=config,
         )
 
-        assert manifest.training.get("chat_template_kwargs") == {"enable_thinking": False}
+        assert manifest.training.get("chat_template_kwargs") == kwargs
+
+    def test_manifest_chat_template_kwargs_replace_the_profiles(self, lg, tmp_path: Path):
+        """Like every training value, the manifest's mapping replaces the profile's whole."""
+        from llm_kelt.training.storage import FileStorage
+
+        profiles = {"sft": {"chat_template_kwargs": {"enable_thinking": False}}}
+        client = Client(lg=lg, storage=FileStorage(lg, tmp_path), default_profiles=profiles)
+
+        manifest = client.create(
+            adapter="replaced",
+            method="sft",
+            data=[{"prompt": "test", "completion": "response"}],
+            config={"training": {"chat_template_kwargs": {"foo": 1}}},
+        )
+
+        assert manifest.training.get("chat_template_kwargs") == {"foo": 1}
 
     def test_nested_config_overrides(self, lg, tmp_path: Path):
         """Test nested lora and training config structure."""
