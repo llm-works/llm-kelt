@@ -230,7 +230,9 @@ record. Like every training value, a profile, manifest or override that sets it 
 whole mapping set by an earlier layer. Only a record's own `chat_template_kwargs` updates it key
 by key. After that merge, every record must set the same keys with the same value types: the
 dataset stores the column with one type, and a key missing from some records would reach the
-template as `None`.
+template as `None`. The check covers scalar values and nested mappings. A list value is stored
+as the dataset infers it: lists of different element types fail to load, and lists of mappings
+with different keys reach the template with the missing keys as `None`.
 
 ## Manifest workflow
 

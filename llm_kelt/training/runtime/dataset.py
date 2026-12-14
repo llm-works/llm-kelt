@@ -56,7 +56,8 @@ def _require_uniform_template_kwargs(rows: list[dict[str, Any]]) -> None:
     """Raise unless every row's ``chat_template_kwargs`` sets the same keys and value types.
 
     A dataset stores each column with one type, so a key missing from some rows would
-    reach the chat template as None, and mixed value types fail to load.
+    reach the chat template as None, and mixed value types fail to load. Scalars and
+    nested mappings are compared; list values are left to the dataset's type inference.
     """
     if not rows:
         return
