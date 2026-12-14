@@ -208,13 +208,13 @@ class TestWarnEmptyThink:
 
 
 def test_empty_think_remedy_offers_reasoning_only_for_sft():
-    from llm_kelt.training.runtime.dpo import Trainer as DPOTrainer
-    from llm_kelt.training.runtime.lora import Trainer as SFTTrainer
+    """DPO trains on BaseTrainer's remedy; SFT trainers add the reasoning field."""
+    from llm_kelt.training.runtime.base import BaseTrainer, SFTBase
 
-    assert "chat_template_kwargs" in DPOTrainer.EMPTY_THINK_REMEDY
-    assert "reasoning" not in DPOTrainer.EMPTY_THINK_REMEDY
-    assert "chat_template_kwargs" in SFTTrainer.EMPTY_THINK_REMEDY
-    assert "reasoning" in SFTTrainer.EMPTY_THINK_REMEDY
+    assert "chat_template_kwargs" in BaseTrainer.EMPTY_THINK_REMEDY
+    assert "reasoning" not in BaseTrainer.EMPTY_THINK_REMEDY
+    assert "chat_template_kwargs" in SFTBase.EMPTY_THINK_REMEDY
+    assert "reasoning" in SFTBase.EMPTY_THINK_REMEDY
 
 
 def test_completion_only_loss_defaults_off():
