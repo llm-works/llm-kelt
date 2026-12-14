@@ -209,13 +209,17 @@ Training checks the first 100 records and logs a warning when this happens.
 Two fixes, depending on what the records contain:
 
 - **No reasoning in the data** — turn thinking off in the template, so the empty block moves into
-  the prompt, which is excluded from the loss:
+  the prompt, and keep the prompt out of the loss:
 
   ```yaml
   training:
     chat_template_kwargs:
       enable_thinking: false
+    completion_only_loss: true
   ```
+
+  SFT trains on the prompt too unless `completion_only_loss` is on (the default is off), so
+  without it the closed block is still learned. DPO always leaves the prompt out of its loss.
 
   The adapter then learns to answer after a closed think block, so inference must render its
   prompts with the same `chat_template_kwargs` (e.g. a vLLM chat request's

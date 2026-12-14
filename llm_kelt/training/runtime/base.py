@@ -238,8 +238,10 @@ class BaseTrainer:
 class SFTBase(BaseTrainer):
     """Trainer on TRL's SFTTrainer over instruction/output records."""
 
+    # The prompt is in the SFT loss unless completion_only_loss is on
     EMPTY_THINK_REMEDY = (
-        BaseTrainer.EMPTY_THINK_REMEDY + ", or give records a reasoning trace (reasoning field)"
+        BaseTrainer.EMPTY_THINK_REMEDY
+        + ", with completion_only_loss: true, or give records a reasoning trace (reasoning field)"
     )
 
     def _load_data(self) -> None:

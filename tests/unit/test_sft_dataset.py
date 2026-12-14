@@ -213,8 +213,11 @@ def test_empty_think_remedy_offers_reasoning_only_for_sft():
 
     assert "chat_template_kwargs" in BaseTrainer.EMPTY_THINK_REMEDY
     assert "reasoning" not in BaseTrainer.EMPTY_THINK_REMEDY
+    assert "completion_only_loss" not in BaseTrainer.EMPTY_THINK_REMEDY
     assert "chat_template_kwargs" in SFTBase.EMPTY_THINK_REMEDY
     assert "reasoning" in SFTBase.EMPTY_THINK_REMEDY
+    # SFT trains on the prompt too unless completion_only_loss is on
+    assert "completion_only_loss: true" in SFTBase.EMPTY_THINK_REMEDY
 
 
 def test_completion_only_loss_defaults_off():
