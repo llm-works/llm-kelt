@@ -9,6 +9,7 @@ Handles YAML serialization of training manifests and data resolution.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -392,6 +393,8 @@ def _validate_hyperparams(training: dict, lora: dict) -> list[str]:
         errors.append("learning_rate must be positive")
     if _to_number(lora.get("r"), 16) <= 0:
         errors.append("LoRA rank must be positive")
+    if not isinstance(training.get("chat_template_kwargs", {}), Mapping):
+        errors.append("chat_template_kwargs must be a mapping")
     return errors
 
 

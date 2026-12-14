@@ -110,7 +110,8 @@ kelt train dpo --data JSONL --output DIR \
   [--epochs N] [--lr LR] [--based-on PARENT]
 ```
 
-Input JSONL rows: `{"prompt": ..., "chosen": ..., "rejected": ...}`.
+Input JSONL rows: `{"prompt": ..., "chosen": ..., "rejected": ...}`, optionally with
+`chat_template_kwargs` (see [Thinking models](training.md#thinking-models)).
 
 ### `kelt train sft` (`s`)
 
@@ -122,7 +123,8 @@ kelt train sft --data JSONL --output DIR \
   [--epochs N] [--lr LR] [--based-on RESUME]
 ```
 
-Input JSONL rows: `{"instruction"|"prompt": ..., "output"|"response": ...}`.
+Input JSONL rows: `{"instruction"|"prompt": ..., "output"|"response": ...}`, optionally with
+`reasoning` and `chat_template_kwargs` (see [Thinking models](training.md#thinking-models)).
 
 ### `kelt train adapters` (`a`)
 

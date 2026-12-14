@@ -43,6 +43,7 @@ _TRAINING_KEYS = frozenset(
         "seed",
         "neftune_noise_alpha",
         "completion_only_loss",
+        "chat_template_kwargs",
     ]
 )
 

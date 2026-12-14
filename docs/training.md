@@ -199,6 +199,45 @@ result = train_dpo(
 
 `method_config["beta"]` is the DPO KL-regularisation strength.
 
+## Thinking models
+
+The chat template of a thinking model (Qwen3 and later, for example) can put an empty think
+block at the start of every completion: the prompt ends in `<think>\n` and the completion opens
+with `</think>`. Training on such records teaches the model to close its think block at once.
+Training checks the first 100 records and logs a warning when this happens.
+
+Two fixes, depending on what the records contain:
+
+- **No reasoning in the data** — turn thinking off in the template, so the empty block moves into
+  the prompt, and keep the prompt out of the loss:
+
+  ```yaml
+  training:
+    chat_template_kwargs:
+      enable_thinking: false
+    completion_only_loss: true
+  ```
+
+  SFT trains on the prompt too unless `completion_only_loss` is on (the default is off), so
+  without it the closed block is still learned. DPO always leaves the prompt out of its loss.
+
+  The adapter then learns to answer after a closed think block, so inference must render its
+  prompts with the same `chat_template_kwargs` (e.g. a vLLM chat request's
+  `chat_template_kwargs`). The value is recorded in the run's config, under
+  `output.config.training.chat_template_kwargs` in the completed manifest.
+
+- **Reasoning traces** — give SFT records a `reasoning` field; it becomes the assistant turn's
+  `reasoning_content`, which the template renders inside the think block of the completion.
+
+`training.chat_template_kwargs` is passed to the tokenizer's chat template for every SFT and DPO
+record. Like every training value, a profile, manifest or override that sets it replaces the
+whole mapping set by an earlier layer. Only a record's own `chat_template_kwargs` updates it key
+by key. After that merge, every record must set the same keys with the same value types: the
+dataset stores the column with one type, and a key missing from some records would reach the
+template as `None`. The check covers scalar values and nested mappings. A list value is stored
+as the dataset infers it: lists of different element types fail to load, and lists of mappings
+with different keys reach the template with the missing keys as `None`.
+
 ## Manifest workflow
 
 For anything reproducible. Manifest describes: which adapter series, method, data source,
@@ -620,6 +659,8 @@ TRAINING_DEFAULTS = DotDict(
     gradient_checkpointing=True,
     seed=42,
     neftune_noise_alpha=None,
+    completion_only_loss=False,
+    chat_template_kwargs={},
 )
 ```
 
