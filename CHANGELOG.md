@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   key pattern and read the matching subgraph (see docs/knowledge-graph.md).
 - `Client.view(context_key, schema_name=None)` returns a `ClientView` sharing the client's
   database and clients; creating one does no DB I/O, and views are usable from any thread.
+- SFT and DPO pass `chat_template_kwargs` (training option, or per record) to the chat template,
+  and an SFT record's `reasoning` becomes the reply's reasoning trace. Training warns when
+  completions start with an empty think block (see docs/training.md).
 
 ### Changed
 - Writing with a key pattern (`*`, `?`) raises `ValidationError` instead of storing it as a key.

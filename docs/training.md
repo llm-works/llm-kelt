@@ -199,6 +199,32 @@ result = train_dpo(
 
 `method_config["beta"]` is the DPO KL-regularisation strength.
 
+## Thinking models
+
+The chat template of a thinking model (Qwen3 and later, for example) can put an empty think
+block at the start of every completion: the prompt ends in `<think>\n` and the completion opens
+with `</think>`. Training on such records teaches the model to close its think block at once.
+Training checks the first 100 records and logs a warning when this happens.
+
+Two fixes, depending on what the records contain:
+
+- **No reasoning in the data** — turn thinking off in the template, so the empty block moves into
+  the prompt, which is excluded from the loss:
+
+  ```yaml
+  training:
+    chat_template_kwargs:
+      enable_thinking: false
+  ```
+
+- **Reasoning traces** — give SFT records a `reasoning` field; it becomes the assistant turn's
+  `reasoning_content`, which the template renders inside the think block of the completion.
+
+`training.chat_template_kwargs` is passed to the tokenizer's chat template for every SFT and DPO
+record. A record's own `chat_template_kwargs` updates it key by key. After the merge, every
+record must set the same keys: the dataset stores the column with one type, and a key missing
+from some records would reach the template as `None`.
+
 ## Manifest workflow
 
 For anything reproducible. Manifest describes: which adapter series, method, data source,
@@ -620,6 +646,8 @@ TRAINING_DEFAULTS = DotDict(
     gradient_checkpointing=True,
     seed=42,
     neftune_noise_alpha=None,
+    completion_only_loss=False,
+    chat_template_kwargs={},
 )
 ```
 

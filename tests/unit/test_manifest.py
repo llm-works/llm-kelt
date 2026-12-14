@@ -268,6 +268,27 @@ class TestValidateManifest:
         errors = validate_manifest(manifest)
         assert "batch_size must be positive" in errors
 
+    def test_chat_template_kwargs_must_be_a_mapping(self):
+        manifest = Manifest(
+            adapter="test",
+            method="sft",
+            data=Data(format="inline", records=[{"prompt": "test", "completion": "response"}]),
+            training={"chat_template_kwargs": "enable_thinking=false"},
+        )
+
+        errors = validate_manifest(manifest)
+        assert "chat_template_kwargs must be a mapping" in errors
+
+    def test_chat_template_kwargs_mapping_passes(self):
+        manifest = Manifest(
+            adapter="test",
+            method="sft",
+            data=Data(format="inline", records=[{"prompt": "test", "completion": "response"}]),
+            training={"chat_template_kwargs": {"enable_thinking": False}},
+        )
+
+        assert validate_manifest(manifest) == []
+
     def test_string_number_validation(self):
         """Test that string numbers are coerced and validated correctly."""
         manifest = Manifest(

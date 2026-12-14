@@ -8,6 +8,7 @@ Trains the model to prefer "chosen" responses over "rejected" ones.
 """
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -17,10 +18,11 @@ from appinfra.log import Logger
 from ..lora.config import Config as LoraConfig
 from ..schema import Adapter, RunResult
 from .base import BaseTrainer, lora_config_summary
+from .dataset import require_uniform_template_kwargs, with_template_kwargs
 from .peft_config import lora_peft_config
 
 
-def _to_chat_format(record: dict) -> dict:
+def _to_chat_format(record: dict, template_kwargs: Mapping[str, Any]) -> dict:
     """Convert raw prompt/chosen/rejected strings to chat message format.
 
     TRL's DPOTrainer expects message lists for proper chat template handling:
@@ -29,16 +31,20 @@ def _to_chat_format(record: dict) -> dict:
     - rejected: list of assistant messages (the rejected response)
 
     This ensures consistent tokenization when DPOTrainer compares
-    prompt vs prompt+response.
+    prompt vs prompt+response. ``template_kwargs`` are the defaults the record's own
+    ``chat_template_kwargs`` update.
     """
-    return {
+    row = {
         "prompt": [{"role": "user", "content": record["prompt"]}],
         "chosen": [{"role": "assistant", "content": record["chosen"]}],
         "rejected": [{"role": "assistant", "content": record["rejected"]}],
     }
+    return with_template_kwargs(row, record, template_kwargs)
 
 
-def _load_dpo_dataset(data_path: Path, eval_split: float):
+def _load_dpo_dataset(
+    data_path: Path, eval_split: float, chat_template_kwargs: Mapping[str, Any]
+) -> tuple[Any, Any | None]:
     """Load and optionally split DPO dataset from JSONL file."""
     from datasets import Dataset
 
@@ -47,11 +53,12 @@ def _load_dpo_dataset(data_path: Path, eval_split: float):
         for line in f:
             if line.strip():
                 raw = json.loads(line)
-                records.append(_to_chat_format(raw))
+                records.append(_to_chat_format(raw, chat_template_kwargs))
 
     if not records:
         raise ValueError(f"No records found in {data_path}")
 
+    require_uniform_template_kwargs(records)
     dataset = Dataset.from_list(records)
 
     if eval_split > 0:
@@ -66,6 +73,7 @@ class Trainer(BaseTrainer):
 
     METHOD = "dpo"
     LABEL = "DPO training"
+    COMPLETION_KEY = "chosen"
 
     def __init__(
         self,
@@ -149,7 +157,9 @@ class Trainer(BaseTrainer):
     def _load_data(self):
         """Load training and eval datasets."""
         self.train_dataset, self.eval_dataset = _load_dpo_dataset(
-            self.data_path, self.training_config.eval_split
+            self.data_path,
+            self.training_config.eval_split,
+            self.training_config.chat_template_kwargs,
         )
         self._lg.info(f"loaded {len(self.train_dataset)} training preference pairs")
         if self.eval_dataset:

@@ -66,7 +66,7 @@ class ActiveSeries(FieldDict):
 
 
 # Training hyperparameter defaults
-TRAINING_DEFAULTS = DotDict(
+TRAINING_DEFAULTS: DotDict = DotDict(
     num_epochs=3,
     batch_size=4,
     gradient_accumulation_steps=4,
@@ -87,6 +87,9 @@ TRAINING_DEFAULTS = DotDict(
     # SFT and prompt tuning: compute the loss on the completion only, excluding the prompt
     # tokens. False = loss on the whole sequence (prompt and completion).
     completion_only_loss=False,
+    # Keyword arguments for the tokenizer's chat template on every record, e.g.
+    # {"enable_thinking": False}; a record's own chat_template_kwargs update them.
+    chat_template_kwargs={},
 )
 
 # Keys to persist in completed manifests for reproducibility.

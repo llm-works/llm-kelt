@@ -32,23 +32,67 @@ class TestLoadSftDataset:
 
     def test_loads_conversational_records(self, tmp_path: Path):
         path = self._write(tmp_path, [{"instruction": "foo", "output": "bar"}])
-        train, eval_ds = load_sft_dataset(path, eval_split=0.0)
+        train, eval_ds = load_sft_dataset(path, eval_split=0.0, chat_template_kwargs={})
         assert eval_ds is None
         assert train[0] == _turns("foo", "bar")
 
     def test_eval_split(self, tmp_path: Path):
         path = self._write(tmp_path, [{"instruction": f"q{i}", "output": "a"} for i in range(10)])
-        train, eval_ds = load_sft_dataset(path, eval_split=0.2)
+        train, eval_ds = load_sft_dataset(path, eval_split=0.2, chat_template_kwargs={})
         assert len(train) == 8
         assert len(eval_ds) == 2
 
     def test_eval_split_leaving_no_training_data_is_skipped(self, tmp_path: Path):
         path = self._write(tmp_path, [{"instruction": "foo", "output": "bar"}])
-        train, eval_ds = load_sft_dataset(path, eval_split=0.5)
+        train, eval_ds = load_sft_dataset(path, eval_split=0.5, chat_template_kwargs={})
         assert len(train) == 1
         assert eval_ds is None
 
     def test_empty_file_raises(self, tmp_path: Path):
         path = self._write(tmp_path, [])
         with pytest.raises(ValueError, match="No records found"):
-            load_sft_dataset(path, eval_split=0.0)
+            load_sft_dataset(path, eval_split=0.0, chat_template_kwargs={})
+
+    def test_chat_template_kwargs_in_every_row(self, tmp_path: Path):
+        records = [
+            {"instruction": "foo", "output": "bar"},
+            {"instruction": "baz", "output": "qux", "chat_template_kwargs": {"a": True}},
+        ]
+        path = self._write(tmp_path, records)
+        train, _ = load_sft_dataset(path, eval_split=0.0, chat_template_kwargs={"a": False})
+        assert [row["chat_template_kwargs"] for row in train] == [{"a": False}, {"a": True}]
+
+    def test_chat_template_kwargs_with_different_keys_raise(self, tmp_path: Path):
+        records = [
+            {"instruction": "foo", "output": "bar"},
+            {"instruction": "baz", "output": "qux", "chat_template_kwargs": {"a": True}},
+        ]
+        path = self._write(tmp_path, records)
+        with pytest.raises(ValueError, match="same keys in every record"):
+            load_sft_dataset(path, eval_split=0.0, chat_template_kwargs={})
+
+
+@pytest.mark.parametrize("method", ["sft", "dpo"])
+def test_trainer_applies_configured_chat_template_kwargs(lg, tmp_path: Path, method):
+    """The training config's chat_template_kwargs reach every loaded row."""
+    pytest.importorskip("datasets")
+    if method == "sft":
+        from llm_kelt.training.runtime.lora import Trainer
+
+        record = {"instruction": "foo", "output": "bar"}
+    else:
+        from llm_kelt.training.runtime.dpo import Trainer
+
+        record = {"prompt": "foo", "chosen": "good", "rejected": "bad"}
+    path = tmp_path / "data.jsonl"
+    path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+    trainer = Trainer(
+        lg=lg,
+        data_path=path,
+        output_dir=tmp_path / "out",
+        base_model="org/model-7b",
+        training_config={"lora_profile": "small", "chat_template_kwargs": {"a": False}},
+    )
+    trainer._load_data()
+    assert trainer.train_dataset[0]["chat_template_kwargs"] == {"a": False}
+    assert trainer._training_summary()["chat_template_kwargs"] == {"a": False}

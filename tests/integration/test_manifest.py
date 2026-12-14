@@ -366,6 +366,21 @@ class TestManifestClient:
         assert manifest.training.get("num_epochs") == 10
         assert manifest.training.get("batch_size") == 8  # Default preserved
 
+    def test_flat_chat_template_kwargs_reach_training(self, lg, tmp_path: Path):
+        """chat_template_kwargs is a training key, in a profile or the flat config."""
+        from llm_kelt.training.storage import FileStorage
+
+        default_profiles = {"sft": {"chat_template_kwargs": {"enable_thinking": False}}}
+        client = Client(lg=lg, storage=FileStorage(lg, tmp_path), default_profiles=default_profiles)
+
+        manifest = client.create(
+            adapter="no-thinking",
+            method="sft",
+            data=[{"prompt": "test", "completion": "response"}],
+        )
+
+        assert manifest.training.get("chat_template_kwargs") == {"enable_thinking": False}
+
     def test_nested_config_overrides(self, lg, tmp_path: Path):
         """Test nested lora and training config structure."""
         from llm_kelt.training.storage import FileStorage

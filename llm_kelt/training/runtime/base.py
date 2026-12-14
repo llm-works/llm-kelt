@@ -13,7 +13,7 @@ from appinfra.log import Logger
 from ..lora.config import Config as LoraConfig
 from ..schema import TRAINING_CONFIG_KEYS, Adapter, RunResult
 from ..stability import check_training_stability, log_stability_warnings
-from .dataset import load_sft_dataset, require_chat_template
+from .dataset import load_sft_dataset, require_chat_template, warn_empty_think
 from .model import build_training_config, compute_warmup_steps
 
 
@@ -38,6 +38,7 @@ class BaseTrainer:
 
     METHOD: str  # RunResult.method
     LABEL: str  # names the run in the start log line
+    COMPLETION_KEY = "completion"  # dataset column holding the trained assistant turn
     parent: Adapter | None = None  # adapter trained on top of, recorded in the result
 
     def __init__(
@@ -211,6 +212,7 @@ class BaseTrainer:
 
         self._load_data()
         self._load_model()
+        warn_empty_think(self._lg, self.tokenizer, self.train_dataset, self.COMPLETION_KEY)
         self._create_trainer()
         if self.trainer is None:
             raise RuntimeError("Failed to create trainer")
@@ -231,7 +233,9 @@ class SFTBase(BaseTrainer):
     def _load_data(self) -> None:
         """Load training and eval datasets."""
         self.train_dataset, self.eval_dataset = load_sft_dataset(
-            self.data_path, self.training_config.eval_split
+            self.data_path,
+            self.training_config.eval_split,
+            self.training_config.chat_template_kwargs,
         )
         self._lg.info(f"loaded {len(self.train_dataset)} training samples")
         if self.eval_dataset:
